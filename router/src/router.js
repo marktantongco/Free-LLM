@@ -219,7 +219,7 @@ function speedScore(h) {
   return 1 / (1 + ms / 1500);
 }
 
-function score(t, profile, strategy, req) {
+function score(t, profile, strategy, req, cfg) {
   const h = st.health(t.provider.slug, t.model.id, t.key.id);
   const r = h.reliability;
   const sp = speedScore(h);
@@ -233,7 +233,12 @@ function score(t, profile, strategy, req) {
     case 'long': s = (Math.log2((st.learnedContext(t.provider.slug, m.id) || m.ctx || 8000) / 1000) * 12 + m.quality * 0.3) * r; break;
     case 'reasoning': s = (m.reasoning ? 40 : 0) + m.quality * r * r; break;
     case 'vision': s = (m.vision ? 50 : -100) + m.quality * r * r; break;
-    case 'spread': s = (m.quality * r * r) / (1 + st.usageToday(t.provider.slug, m.id) / 40); break;
+    case 'spread': {
+      // provider-level weight lets the operator force diversity across keyed providers
+      const w = (cfg?.providers?.[t.provider.slug]?.weight) || 1;
+      const used = st.usageToday(t.provider.slug, m.id);
+      s = (m.quality * r * r * w) / (1 + used / 40);
+      break; }
     default: s = m.quality * r * r * (0.6 + 0.4 * sp); // balanced
   }
   if (t.key.anonymous) s *= 0.45; // guest access: slower, stricter limits — keyed providers first
@@ -253,14 +258,14 @@ function rank(targets, plan, cfg, req) {
       return i < 0 ? 1e6 : i;
     };
     return targets
-      .map((t) => ({ t, p: pos(t), s: score(t, 'auto', 'balanced', req) }))
+      .map((t) => ({ t, p: pos(t), s: score(t, 'auto', 'balanced', req, cfg) }))
       .sort((a, b) => a.p - b.p || b.s - a.s)
       .map((x) => x.t);
   }
   const pref = new Map((cfg.chain || []).map((c, i) => [c, i]));
   return targets
     .map((t) => {
-      let s = score(t, profile, cfg.strategy || 'balanced', req);
+      let s = score(t, profile, cfg.strategy || 'balanced', req, cfg);
       const pi = pref.get(`${t.provider.slug}/${t.model.id}`);
       if (pi !== undefined) s *= 1.5 - Math.min(0.4, pi * 0.02); // user favourites float up
       return { t, s };

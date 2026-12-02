@@ -367,6 +367,11 @@ export async function startServer({ port, host, quiet } = {}) {
         return;
       }
       if (p === '/favicon.ico') { res.writeHead(204); res.end(); return; }
+      // Public accounting surface (no key). Aggregates only, never keys or prompts.
+      if (req.method === 'GET' && (p === '/stats' || p === '/usage')) {
+        const days = Number(url.searchParams.get('days') || 7);
+        return sendJson(res, 200, st.stats(Math.min(31, Math.max(1, days))));
+      }
       const lang = p.match(/^\/i18n\/([a-z]{2}(?:-[A-Z]{2})?)\.json$/);
       if (lang && req.method === 'GET') {
         let body;
